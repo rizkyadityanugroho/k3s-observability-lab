@@ -11,13 +11,13 @@ export AWS_PROFILE=
 ACCT=$(aws sts get-caller-identity --query Account --output text)
 
 # Fill your region here
-REGION=
+REGION=ap-southeast-3
 REGISTRY="$ACCT.dkr.ecr.$REGION.amazonaws.com"
 TMP_DOCKER_CONFIG=$(mktemp -d)
 
 # Fill your app name and tag here. It should be the
 # same value you use in the node-api manifest
-APP=
+APP=node-api:0.0.5
 
 terraform apply -auto-approve
 
