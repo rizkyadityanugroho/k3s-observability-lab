@@ -28,11 +28,9 @@ module "ec2_control" {
   PUBLIC_IPV4="$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)"
   PRIVATE_IPV4="$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)"
     
-  apt-get update -y
-  apt-get upgrade -y
   curl -sfL https://get.k3s.io\
   | K3S_TOKEN=${random_password.k3s_token.result} \
-  INSTALL_K3S_VERSION=$(curl -s https://api.github.com/repos/k3s-io/k3s/releases/latest | jq -r '.tag_name') \
+  INSTALL_K3S_VERSION=v1.37.3+k3s1 \
   sh -s - server \
   --tls-san "$PUBLIC_HOSTNAME" \
   --tls-san "$PUBLIC_IPV4" \
@@ -53,10 +51,8 @@ module "ec2_obs" {
   set -euxo pipefail
   exec > >(tee -a /var/log/user-data.log) 2>&1
 
-  apt-get update -y
-  apt-get upgrade -y
   curl -sfL https://get.k3s.io \
-  | INSTALL_K3S_VERSION=$(curl -s https://api.github.com/repos/k3s-io/k3s/releases/latest | jq -r '.tag_name') \
+  | INSTALL_K3S_VERSION=v1.37.3+k3s1 \
   K3S_URL=https://${module.ec2_control.private_ip[0]}:6443 \
   K3S_TOKEN=${random_password.k3s_token.result} \
   INSTALL_K3S_EXEC="agent --node-label role=obs" sh -
@@ -76,10 +72,8 @@ module "ec2_workers" {
   set -euxo pipefail
   exec > >(tee -a /var/log/user-data.log) 2>&1 
 
-  apt-get update -y
-  apt-get upgrade -y
   curl -sfL https://get.k3s.io \
-  | INSTALL_K3S_VERSION=$(curl -s https://api.github.com/repos/k3s-io/k3s/releases/latest | jq -r '.tag_name') \
+  | INSTALL_K3S_VERSION=v1.37.3+k3s1 \
   K3S_URL=https://${module.ec2_control.private_ip[0]}:6443 \
   K3S_TOKEN=${random_password.k3s_token.result} \
   INSTALL_K3S_EXEC="agent --node-label role=worker" sh -
@@ -98,10 +92,8 @@ module "ec2_db" {
   set -euxo pipefail
   exec > >(tee -a /var/log/user-data.log) 2>&1
    
-  apt-get update -y
-  apt-get upgrade -y
   curl -sfL https://get.k3s.io \
-  | INSTALL_K3S_VERSION=$(curl -s https://api.github.com/repos/k3s-io/k3s/releases/latest | jq -r '.tag_name') \
+  | INSTALL_K3S_VERSION=v1.37.3+k3s1 \
   K3S_URL=https://${module.ec2_control.private_ip[0]}:6443 \
   K3S_TOKEN=${random_password.k3s_token.result} \
   INSTALL_K3S_EXEC="agent --node-label role=db" sh -

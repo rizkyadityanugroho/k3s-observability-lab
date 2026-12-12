@@ -36,3 +36,10 @@ variable "user_data" {
   description = "User data to be executed"
   default     = null
 }
+
+variable "ami_id" {
+  type        = string
+  description = "Pinned Ubuntu 26.04 arm64 AMI. Change only after regression testing."
+  # ubuntu-resolute-26.04-arm64-server-20261022, kernel 7.0.0-1014 (last verified good)
+  default = "ami-0d8f1727596c0256b"
+}
