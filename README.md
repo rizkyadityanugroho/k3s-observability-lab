@@ -1,12 +1,12 @@
 # SRE Capstone: k3s Observability Lab on AWS
 
-A k3s microservice lab with four node roles (control, obs, two workers, db) and
+A k3s observability lab with four node roles (control, obs, workers, db) and
 a full LGTM-style (metrics / logs / traces) stack — provisioned with Terraform,
 instrumented with OpenTelemetry, and monitored through Prometheus + Grafana +
 Loki + Tempo.
 
 The infrastructure and workload manifests are designed to be deployed through
-`deploy.sh`.
+`deploy.sh` and easily teardown with `teardown.sh`
 
 ## What this demonstrates
 
@@ -77,6 +77,24 @@ flowchart LR
 Ingress rules are declared per-SG in `security_groups.tf`; all nodes open
 UDP 8472 to each other for VXLAN.
 
+## Folder Layout
+
+```bash
+k3s-observability-lab
+├── app/                       # the NodeJS app
+├── k8s/                       # K8s manifest...
+│   ├── api/                   # ...for the application + database
+│   └── o11y/                  # ...for the observability stack 
+├── modules                    # the terraform manifests...
+│   ├── ec2                    # ...for the EC2 instances
+│   ├── sg/                    # ...for the security groups for each EC2 instances 
+│   └── vpc/                   # ...for the VPC
+├── ec2.tf                     # Defining the EC2 instances to be spawned
+├── main.tf                    # Defining the terraform backend, providers, VPC, and ECR
+├── security_groups.tf         # Defining the security groups to be used by the EC2
+├── terraform.tfvars           # Variables that will be used by .tf files in the root folder
+```
+
 ## Requirements
 
 - Terraform
@@ -85,6 +103,7 @@ UDP 8472 to each other for VXLAN.
 - `kubectl` for cluster validation
 - AWS region with an Ubuntu ARM64 AMI and an ARM-compatible instance type,
   such as `t4g.micro`
+- Grafana k6
 
 ## Configuration
 
@@ -102,10 +121,27 @@ key_pair_path = "~/.ssh/id_ed25519.pub"
 `key_pair_path` is your SSH public key; it appears (rather than the private key)
 in the EC2 module.
 
+Fill in your AWS profile, region, and app image references in `deploy.sh`
+
+```bash
+export AWS_PROFILE=[AWS profile here]
+...
+
+REGION=[AWS Region]
+...
+
+APP=[APP image:tag]
+```
+
+And finally, fill in your AWS Account ID, AWS region, and app name:tag in ./k8s/api/node-api.yaml
+
+```hcl
+image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/node-api:<TAG> #Fill this values accordingly
+```
+
 ## Deploy
 
-Fill in your AWS profile, region, and app image references (`deploy.sh` is a
-skeleton), then:
+After you're done with the configuration, initialize terraform first:
 
 ```bash
 terraform init
@@ -119,11 +155,6 @@ To bring up the cluster, build/push the app image, and apply the manifests:
 ```bash
 ./deploy.sh
 ```
-
-The script builds the app image, but it does not template manifests. Update the
-image in `k8s/api/node-api.yaml`
-(`<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/node-api:<TAG>`) with your
-account, region, and tag before running it.
 
 Get the control-node address:
 
@@ -144,8 +175,8 @@ ssh -i <PRIVATE_KEY_PATH> ubuntu@$CONTROL_IP
 Confirm that all nodes joined:
 
 ```bash
-kubectl get nodes -o wide
-kubectl get pods -A -o wide
+KUBECONFIG=./k3s.yaml kubectl get nodes -o wide
+KUBECONFIG=./k3s.yaml kubectl get pods -A -o wide
 ```
 
 ### The stack, port by port
@@ -187,6 +218,17 @@ Do not use `curl localhost` to test ServiceLB. k3s ServiceLB installs DNAT
 rules. Loopback traffic does not take the same PREROUTING path as traffic
 addressed to the node IP, and `ss -tlnp` will not show a userspace listener on
 port 80.
+
+## Load testing
+Provided in this repo is a simple load testing script with Grafana k6.
+Invoke it with:
+
+```bash
+./run-load.sh
+```
+
+This script defaults to ap-southeast-3 region, and automatically detects public IP address
+of worker nodes, which then will be used to run the actual load test script in `load.js`
 
 ## Observability
 
@@ -272,7 +314,7 @@ This project creates billable EC2 and EBS resources. Destroy it after each lab
 session:
 
 ```bash
-terraform destroy
+./teardown.sh
 ```
 
 Then verify the AWS console has no remaining instances, volumes, elastic IPs,
@@ -282,10 +324,10 @@ or security groups created by this project.
 
 This is a learning environment, not a production Kubernetes design.
 
-- One AZ and one control-plane node. No control-plane HA.
+- One control-plane node. No control-plane HA.
 - Public subnet placement to avoid NAT Gateway cost.
 - One shared, plaintext lab token in Terraform state and `user_data` (see
-  `modules/ec2/main.tf`).
+  `modules/ec2/main.tf` and `ec2.tf`).
 - The app image is a private ECR image; `deploy.sh` builds multi-arch
   (`linux/amd64,linux/arm64`) and pushes it, with an `ecr-cred` image pull
   secret and `imagePullSecrets` on the API Deployment.
@@ -295,7 +337,7 @@ This is a learning environment, not a production Kubernetes design.
   replacement.
 - k3s bundled components rather than a managed Kubernetes service.
 
-A production follow-up would use multiple AZs, private worker subnets, a load
+A production follow-up would use private worker subnets, a load
 balancer, encrypted secret delivery, remote state with locking, monitoring, and
 either an HA k3s topology or EKS.
 
