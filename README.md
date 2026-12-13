@@ -27,43 +27,47 @@ The infrastructure and workload manifests are designed to be deployed through
 
 ```mermaid
 flowchart LR
-    client[Client<br/>k6 load generator<br/>laptop]
+    client["Your laptop<br/>kubectl · browser · k6"]
 
     subgraph aws["AWS"]
-        igw[Internet gateway]
-        subgraph vpc["VPC"]
-            subgraph subnet["Public subnet · one AZ"]
-                control["control-node<br/>t4g.small · k3s SERVER<br/>bastion"]
-                obs["obs-node<br/>t4g.small · k3s agent<br/>Prometheus · Loki · Tempo · Grafana · Alloy"]
-                worker0["worker-node<br/>t4g.micro · k3s agent<br/>NodeJS service"]
-                worker1["worker-node<br/>t4g.micro · k3s agent<br/>NodeJS service"]
-                db["db-node<br/>t4g.small · k3s agent<br/>PostgreSQL + PgBouncer + PgBouncer exporter"]
+        igw["Internet gateway"]
+        subgraph vpc["VPC · two public subnets, one per AZ"]
+            control["control-node · AZ 1<br/>t4g.small · k3s server<br/>bastion"]
+            subgraph agents["k3s agents"]
+                obs["obs-node · AZ 1<br/>t4g.small<br/>Alloy · Prometheus · Loki · Tempo · Grafana"]
+                worker0["workers-node-1 · AZ 1<br/>t4g.micro<br/>node-api"]
+                worker1["workers-node-2 · AZ 2<br/>t4g.micro<br/>node-api"]
+                db["db-node · AZ 1<br/>t4g.small<br/>PostgreSQL · PgBouncer · PgBouncer exporter"]
             end
+            mesh["UDP 8472 · Flannel VXLAN<br/>open between every pair of nodes,<br/>so pod traffic needs no other rule"]
         end
     end
 
-    client -->|"SSH 22<br/>API 6443"| control
-    client -->|"HTTP 80"| worker0
-    client -->|"HTTP 80"| worker1
-    client -->|"Grafana 30000"| obs
+    client --> igw
+    igw -->|"22 SSH · 6443 API"| control
+    igw -->|"30000 Grafana"| obs
+    igw -->|"80 HTTP · Traefik"| worker0
+    igw -->|"80 HTTP · Traefik"| worker1
 
-    control <-->|"8472 · Flannel VXLAN"| obs
-    control <-->|"8472 · Flannel VXLAN"| worker0
-    control <-->|"8472 · Flannel VXLAN"| worker1
-    control <-->|"8472 · Flannel VXLAN"| db
+    control -->|"22 SSH · 10250 kubelet"| agents
+    agents -->|"6443 join"| control
 
-    obs -.->|"scrape pgbouncer:9127"| db
-    worker0 -.->|"OTLP telemetry"| obs
-    worker1 -.->|"OTLP telemetry"| obs
-    worker0 -->|"6432 · pgBouncer"| db
-    worker1 -->|"6432 · pgBouncer"| db
+    worker0 -.->|"OTLP"| obs
+    worker1 -.->|"OTLP"| obs
+    worker0 -.->|"6432 PgBouncer"| db
+    worker1 -.->|"6432 PgBouncer"| db
+    obs -.->|"scrape 9127"| db
 
     style control fill:#e5dbff,stroke:#6741d9
     style obs fill:#d0ebff,stroke:#1971c2
     style worker0 fill:#d3f9d8,stroke:#2b8a3e
     style worker1 fill:#d3f9d8,stroke:#2b8a3e
     style db fill:#ffe8cc,stroke:#e67700
+    style mesh fill:#f8f9fa,stroke:#868e96,stroke-dasharray: 4 4
 ```
+
+Solid arrows are security group rules. Dotted arrows are pod traffic, which
+travels inside the Flannel VXLAN tunnel on UDP 8472.
 
 **Node roles** (from `ec2.tf` / `security_groups.tf`):
 
